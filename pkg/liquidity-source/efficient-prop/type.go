@@ -52,6 +52,9 @@ type Extra struct {
 	// state that predates them; on a front read at the head both are zero.
 	ValidUntilMs uint64 `json:"validUntilMs,omitempty"`
 	AllowanceMs  uint64 `json:"allowanceMs,omitempty"`
+	// CheckedAt is the second a refresh last found the state standing without sampling it again (hold.go), zero where
+	// the state was sampled by that refresh: a front read at the head is refreshed a second after it.
+	CheckedAt int64 `json:"checkedAt,omitempty"`
 	// Idle is whether the listing is not quoted for a reason no new block lifts (its desk not approved, its fill mode,
 	// its tip cap, its class or credit mode with no gas figure, not live): its refresh is asked for less often
 	// (NextUpdateAt).

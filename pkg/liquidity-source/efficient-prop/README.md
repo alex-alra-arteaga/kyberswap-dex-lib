@@ -155,6 +155,12 @@ block:
   refreshed within 250 ms (100 ms on BNB Chain) share one `/state` read of each url. On BNB Chain the window also
   samples the second after the target block's, and the head read asks the millisecond precompile, one more inner call of
   its multicall. At the head a refresh makes 3 to 16 `eth_call` by the listing's kind.
+  A refresh at the head that finds its head read unchanged (the listing's word, depths, tip cap and flags, the pool's
+  balances, the sides' tops, the front's clock and the words its rung boundaries are read from) and its window not
+  near its end returns the state it sampled, after the one request of the head read (`TestHeadReadHoldsAnUnchangedListing`);
+  it samples again on any change, or one refresh interval before the window's end. A listing that reads a price
+  print, has a credit mode, is bound to a guarded source or whose front's words are not read with the head is sampled
+  at every refresh: the print is not in the head read.
 
 ## Execution and gas
 

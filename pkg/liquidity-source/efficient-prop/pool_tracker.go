@@ -52,6 +52,8 @@ type PoolTracker struct {
 	cache *listingCache
 	// heads is each front's last head probe, by its address (headProbe)
 	heads map[string]*sharedHead
+	// holds is each listing's state read at the head, kept while its head read stands (hold.go)
+	holds *holds
 	// mc is the multicall contract the node's answers name, once one has (mcKnown)
 	mcMu    sync.Mutex
 	mc      common.Address
@@ -82,7 +84,7 @@ func newPoolTracker(cfg *Config, ethrpcClient *ethrpc.Client, warn func(url stri
 		warned: map[string]time.Time{}, warn: warn,
 		hashes: newCodeHashes(ethrpcClient), desks: newApprovedDesks(cfg),
 		shared: map[string]*sharedAnswers{}, stateEvery: stateShareWindow, cache: newListingCache(),
-		heads: map[string]*sharedHead{}}
+		heads: map[string]*sharedHead{}, holds: newHolds()}
 	if clk := cfg.clock(); clk.shareWindow != 0 {
 		t.stateEvery = clk.shareWindow
 	}
@@ -297,6 +299,18 @@ func (t *PoolTracker) GetNewPoolState(
 	}
 	if err != nil {
 		return p, err
+	}
+	// a front read at the head: the state the last refresh sampled stands where this head read is that one's and its
+	// window is not near its end (holdDecision), after the one request of the head read
+	var headFingerprint string
+	if !builder && h.rungs.ok {
+		headFingerprint = headKey(h)
+		if held := t.holds.get(p.Address); holdDecision(held, p.BlockNumber, p.Timestamp, headFingerprint,
+			h.block.Uint64(), uint64(t.now().Unix())) == holdKept {
+			if ok, err := t.deskApproved(ctx, f, held.desk); err == nil && ok {
+				return t.heldPool(p, held), nil
+			}
+		}
 	}
 	// the same head under the same override as a refresh that priced it: its result stands, while its desk's approval
 	// is what it was
@@ -571,6 +585,15 @@ func (t *PoolTracker) GetNewPoolState(
 	p.BlockNumber = block.Uint64()
 	// the state's age runs from its block, not from the end of the reads
 	p.Timestamp = int64(s.time)
+	if !builder {
+		if headFingerprint != "" && quoted && holdable(h, extra, s.guarded, v) {
+			t.holds.set(p.Address, &heldState{key: headFingerprint, block: p.BlockNumber, timestamp: p.Timestamp,
+				validUntil: extra.ValidUntil, allowance: extra.Allowance, desk: v.Desk, extra: p.Extra,
+				reserves: slices.Clone(p.Reserves)})
+		} else {
+			t.holds.set(p.Address, nil)
+		}
+	}
 	// kept under the head's hash and the override's bytes, for a refresh that finds both again
 	if builder && h.ce != nil {
 		if approved, err := t.deskApproved(ctx, f, v.Desk); err == nil {
@@ -634,7 +657,27 @@ func (t *PoolTracker) NextUpdateAt(p entity.Pool) int64 {
 		}
 		return next
 	}
-	return p.Timestamp + int64(every/time.Second)
+	// a held state's refresh runs from the second it was last found standing
+	at := p.Timestamp
+	if err == nil && e.CheckedAt > at {
+		at = e.CheckedAt
+	}
+	return at + int64(every/time.Second)
+}
+
+// heldPool is p as the held state it stands for: the sampled state itself (its block and its time, as sampled), marked
+// as found standing now, which is what the next refresh is scheduled from.
+func (t *PoolTracker) heldPool(p entity.Pool, held *heldState) entity.Pool {
+	var e Extra
+	p.Extra, p.Reserves = held.extra, slices.Clone(held.reserves)
+	if json.Unmarshal([]byte(held.extra), &e) != nil {
+		return p
+	}
+	e.CheckedAt = t.now().Unix()
+	if b, err := json.Marshal(e); err == nil {
+		p.Extra = string(b)
+	}
+	return p
 }
 
 // deskApproved is whether desk, a listing's desk on front f, is an approved one (approvedDesks): its contract is the

@@ -117,6 +117,8 @@ type node struct {
 	ms uint64
 	// requests is how many JSON-RPC requests of each method the node answered, a batch's each counted
 	requests map[string]int
+	// httpRequests is how many HTTP requests the node answered, a batch one
+	httpRequests int
 }
 
 // requestCounts is a copy of how many requests of each method the node has answered.
@@ -124,6 +126,13 @@ func (n *node) requestCounts() map[string]int {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return maps.Clone(n.requests)
+}
+
+// httpCount is how many HTTP requests the node has answered.
+func (n *node) httpCount() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.httpRequests
 }
 
 type rpcMessage struct {
@@ -146,6 +155,9 @@ func newNode(t testing.TB, block uint64, respond func(common.Address, []byte, ui
 	code func(common.Address) []byte, storage func(common.Address, common.Hash) common.Hash) *node {
 	n := &node{t: t, block: block, time: uint64(time.Now().Unix()), respond: respond, code: code, storage: storage}
 	n.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.mu.Lock()
+		n.httpRequests++
+		n.mu.Unlock()
 		var body json.RawMessage
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("a request the node cannot read: %v", err)
