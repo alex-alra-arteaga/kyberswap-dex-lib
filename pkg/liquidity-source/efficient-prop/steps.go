@@ -207,8 +207,11 @@ func decodeSwapStepsWord(w *big.Int) (swapStepPlan, bool) {
 		p.step1BoundIn = bound
 	}
 	switch p.status {
-	case stepStatusCapOnly:
-		if p.stepCount != 0 || raw1 != stepNoStep || raw2 != stepNoStep || p.step1BoundIn != nil {
+	case stepStatusCapOnly, stepStatusUnfillable:
+		if p.stepCount != 0 || raw1 != stepNoStep || raw2 != stepNoStep {
+			return swapStepPlan{}, false
+		}
+		if p.status == stepStatusCapOnly && (p.poolPath > stepPathOwnSwap || p.step1BoundIn != nil) {
 			return swapStepPlan{}, false
 		}
 	case stepStatusFillable:
@@ -497,8 +500,14 @@ func (g *stepGasTable) limit1ForKinds(kinds []uint8) int64 {
 
 // stepRead names a pool whose per-size swapSteps plans are asked beside quotes and plans.
 type stepRead struct {
-	pool common.Address
-	caps stepCaps
+	pool   common.Address
+	caps   stepCaps
+	fenced [maxLenders]bool
+}
+
+func (sr *stepRead) fencedBorrow(s stepDesc) bool {
+	return (s.op == stepOpBorrowFirst || s.op == stepOpBorrowOwing) &&
+		s.venueID < maxLenders && sr.fenced[s.venueID]
 }
 
 // calls asks pool.swapSteps(tokenIn, tokenOut, size) for every size of both directions, in quoteCalls' order.
@@ -528,7 +537,8 @@ func (sr *stepRead) readStepPlans(rets [][]byte, points [2][]*big.Int) (plans [2
 				// The size and the zero-input read must describe the same pair.
 				// The latter sets the direction's limit before we price this size.
 				if valid && p.maxPoolSteps == sr.caps.maxPoolSteps[dir] &&
-					p.multiLenderPair == sr.caps.multiLenderPair && p.twoWayCross == sr.caps.twoWayCross {
+					p.multiLenderPair == sr.caps.multiLenderPair && p.twoWayCross == sr.caps.twoWayCross &&
+					!sr.fencedBorrow(p.step1) && !sr.fencedBorrow(p.step2) {
 					plans[dir][i], ok[dir][i] = p, true
 				}
 			}

@@ -430,9 +430,10 @@ A listing with a credit mode fills inside its pool's custody where that fills it
 pool's credit route, which may borrow the token it pays out. The door's `quote` answers what either fill pays and the
 adapter fills both; the gas differs several times over, so each size is charged by how it fills (Execution and gas).
 
-- **The lenders** are the pool's own answer in each refresh's head read: `venueCount()`, then `venueInfo` of up to 8. Those
-  whose collateral and debt are the pair's two tokens count, where they are live, not fenced and not in bad debt (bits 0,
-  1 and 6 of their flags), since a route draws on no other. A new pool, or a lender of any kind, needs no entry.
+- The tracker reads `venueCount()` and up to eight `venueInfo` entries. It matches the pair in either
+  direction and excludes retired venues and those in bad debt. On a `swapSteps` pool, live fenced
+  venues count toward the gas limit and may receive repayments or release collateral on an open route.
+  They cannot issue new loans. With every eligible venue fenced, only direct custody remains available.
 - The tracker leaves out routed sizes where the pair has no eligible lender, includes Moolah (kind 3),
   or the lender list is incomplete or exceeds eight entries. Two lenders offering new loans on the
   same pair ID require bit 254. Where two steps are possible, an unavailable lender list also

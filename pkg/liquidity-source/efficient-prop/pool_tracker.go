@@ -471,6 +471,8 @@ func (t *PoolTracker) GetNewPoolState(
 	var plan *planRead
 	var caps stepCaps
 	var steps *stepRead
+	var stepRoute int64
+	var stepKinds []uint8
 	if quoted && v.CreditMode != 0 {
 		caps = readStepCaps(h.stepCapViews)
 		if !caps.known {
@@ -479,6 +481,7 @@ func (t *PoolTracker) GetNewPoolState(
 			plan = &planRead{front: front, listing: staticExtra.Listing}
 			if caps.stepsEnabled() {
 				steps = &stepRead{pool: custody, caps: caps}
+				stepRoute, stepKinds = routableLenders(h.lenderViews, v.BaseIndex, v.QuoteIndex, steps)
 			}
 		}
 	}
@@ -524,10 +527,7 @@ func (t *PoolTracker) GetNewPoolState(
 	}
 	var stepBounds [2]*big.Int
 	if quoted {
-		var stepRoute int64
-		var stepKinds []uint8
 		if steps != nil {
-			stepRoute, stepKinds = routableLenders(h.lenderViews, v.BaseIndex, v.QuoteIndex, caps.multiLenderPair)
 			for dir := range 2 {
 				if caps.maxPoolSteps[dir] > 1 {
 					stepBounds[dir] = stepBoundFromPlans(s.routed[dir], s.stepPlans[dir], s.stepOK[dir])
@@ -564,7 +564,7 @@ func (t *PoolTracker) GetNewPoolState(
 			var stepGas [2][]int64
 			var stepGaps [2][]int
 			for dir := range points {
-				if caps.maxPoolSteps[dir] == 2 && (route == 0 || len(kinds) == 0) {
+				if caps.maxPoolSteps[dir] == 2 && len(kinds) == 0 {
 					// Fail closed on any direction that may reach 2 steps when its lenders are unroutable
 					// (e.g. Lista Moolah, duplicate pairId without bit 254, or unreadable venues):
 					// do not quote custody rungs that could escalate on-chain into a 2-step execution.
@@ -596,7 +596,7 @@ func (t *PoolTracker) GetNewPoolState(
 					}
 					ok[i], gases[i] = true, g
 					switch {
-					case sp.poolPath <= stepPathOwnSwap:
+					case sp.poolPath <= stepPathOwnSwapRead && g == gasOwnRoute:
 						tiers[i] = 1
 					case sp.poolPath == stepPathOwnSwapRead:
 						tiers[i] = 2
@@ -1759,10 +1759,9 @@ func (t *PoolTracker) sampleWindow(ctx context.Context, multicall, door common.A
 							stepFlipped[dir][i] = false
 							out = nil
 						} else if !hardFail[dir][i] &&
-							(s.stepPlans[dir][i].poolPath != laterPlans[dir][i].poolPath ||
-								s.stepPlans[dir][i].stepCount != laterPlans[dir][i].stepCount ||
+							(s.stepPlans[dir][i].stepCount != laterPlans[dir][i].stepCount ||
 								pinnedStepGas[dir][i] != gLater) {
-							// Validly fillable in both blocks, but step plan/count/gas shifted across the window.
+							// Routed own-funds paths 0..2 are equivalent at the same charge.
 							stepFlipped[dir][i] = true
 							out = nil
 						}

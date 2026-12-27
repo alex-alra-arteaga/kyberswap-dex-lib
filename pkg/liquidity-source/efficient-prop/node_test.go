@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -156,10 +157,24 @@ type callArgs struct {
 	Gas      *hexutil.Uint64 `json:"gas"`
 }
 
+var testRPCSequence atomic.Uint64
+
+// The OS can assign the same port to consecutive fixtures. Give every
+// endpoint its own path so a request can reach only its original handler.
+func newTestRPCServer(t testing.TB, role string, handler http.HandlerFunc) *httptest.Server {
+	path := "/" + role + "/" + strconv.FormatUint(testRPCSequence.Add(1), 10)
+	mux := http.NewServeMux()
+	mux.HandleFunc(path, handler)
+	s := httptest.NewServer(mux)
+	s.URL += path
+	t.Cleanup(s.Close)
+	return s
+}
+
 func newNode(t testing.TB, block uint64, respond func(common.Address, []byte, uint64, uint64, int64) (bool, []byte),
 	code func(common.Address) []byte, storage func(common.Address, common.Hash) common.Hash) *node {
 	n := &node{t: t, block: block, time: uint64(time.Now().Unix()), respond: respond, code: code, storage: storage}
-	n.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	n.Server = newTestRPCServer(t, "node", func(w http.ResponseWriter, r *http.Request) {
 		var body json.RawMessage
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("a request the node cannot read: %v", err)
@@ -184,8 +199,7 @@ func newNode(t testing.TB, block uint64, respond func(common.Address, []byte, ui
 			return
 		}
 		_ = json.NewEncoder(w).Encode(n.answer(m))
-	}))
-	t.Cleanup(n.Close)
+	})
 	return n
 }
 

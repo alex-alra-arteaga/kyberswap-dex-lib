@@ -139,14 +139,14 @@ func collectClassedRun(sizes, outputs []*big.Int, ok, routed []bool) (run []Poin
 
 // collectStepRun is collectClassedRun extended with per-size execution tiers, gas classes, and
 // window step-flip markers from swapSteps.
-// Tiers must be non-decreasing (0: custody, 1: own-coins swap without lender read, 2: own-coins swap
-// after lender read, 3: 1-step lender, 4: 2-step lender).
+// Tiers must be non-decreasing (0: custody, 1: own-coins swap, 2: separately
+// priced own-coins swap after a lender read, 3: one step, 4: two steps).
 // A routed point whose step plan/count/gas shifted across the window (flipped[i] == true, while staying
 // validly fillable in every sampled block) is skipped without terminating the ladder, and marks a step gap
 // across it so valid rungs below and above both survive with no chord across the boundary.
 // Any genuine refusal, revert, unfillable, or invalid step (!pass && !flipped[i]) once routed ends the run.
-// Across a higher tier transition where output drops, the lower-output points of the new tier are skipped
-// so no chord crosses the drop (and curve.isStepGap forbids interpolation across the transition).
+// At a tier, charge or window boundary, resume when the output catches up.
+// Keep the gap even if the next accepted size has the previous charge.
 func collectStepRun(sizes, outputs []*big.Int, ok, routed, flipped []bool, tiers []uint8, gas []int64) (
 	run []Point, from int, stepGas []int64, runTiers []uint8, stepGaps []int,
 ) {
@@ -184,12 +184,19 @@ func collectStepRun(sizes, outputs []*big.Int, ok, routed, flipped []bool, tiers
 			continue
 		}
 		x, y := uint256.MustFromBig(size), uint256.MustFromBig(outputs[i])
-		if len(run) > 0 && (!x.Gt(run[len(run)-1][0]) || y.Lt(run[len(run)-1][1])) {
-			if (r && from < 0) || tier > curTier {
-				ended = true
+		if len(run) > 0 {
+			last := run[len(run)-1]
+			if !x.Gt(last[0]) {
+				break
+			}
+			if y.Lt(last[1]) {
+				if tier == curTier && gas[i] == lastGas && !gapPending {
+					break
+				}
+				gapPending = true
+				ended = tier > curTier
 				continue
 			}
-			break
 		}
 		if r && from < 0 {
 			from = len(run)
@@ -222,9 +229,10 @@ const maxLenders = 8
 // 1), in bad debt (bit 6). It may where they are lenderOpen, live alone. lenderLends is set where it gives new loans
 // (bit 2); where it is not set a route may still repay it.
 const (
-	lenderShut  uint8 = 1<<0 | 1<<1 | 1<<6
-	lenderOpen  uint8 = 1 << 0
-	lenderLends uint8 = 1 << 2
+	lenderFenced uint8 = 1 << 1
+	lenderShut   uint8 = 1<<0 | lenderFenced | 1<<6
+	lenderOpen   uint8 = 1 << 0
+	lenderLends  uint8 = 1 << 2
 )
 
 // lenderVenus and lenderMoolah are the pool's numbers (venueInfo's kind) for a lender of a cToken market (Venus) and
@@ -245,39 +253,51 @@ const (
 // loan-to-value room, then refuses a stretch of sizes between two it fills; and where that is not known: an answer
 // missing or not its layout to the byte, or more lenders than maxLenders.
 func routable(views [][]byte, base, quote uint8) (gas int64) {
-	gas, _ = routableLenders(views, base, quote, false)
+	gas, _ = routableLenders(views, base, quote, nil)
 	return gas
 }
 
-// routableLenders is routable with an explicit multiLenderPair capability flag (CAP_MULTI_LENDER_PAIR)
-// and also returns the deduplicated live lender kinds reachable for the pair. Two lenders giving new loans
-// on one pairId are allowed strictly when multiLenderPair is true.
-func routableLenders(views [][]byte, base, quote uint8, multiLenderPair bool) (gas int64, kinds []uint8) {
+// routableLenders returns the open route charge and the kinds reachable for
+// pricing and limits. A fenced venue can still be repaid on an open route.
+// With only fenced venues the charge is zero but the custody limit is known.
+func routableLenders(views [][]byte, base, quote uint8, steps *stepRead) (gas int64, kinds []uint8) {
 	if len(views) == 0 {
 		return 0, nil
 	}
 	count, ok := exactly(&poolABI, "venueCount", views[0])
-	if !ok || count[0].(*big.Int).Cmp(big.NewInt(int64(len(views)-1))) > 0 {
+	if !ok || count[0].(*big.Int).Cmp(big.NewInt(int64(min(maxLenders, len(views)-1)))) > 0 {
 		return 0, nil
 	}
 	lends := map[uint8]bool{}
-	for _, view := range views[1 : 1+count[0].(*big.Int).Int64()] {
+	for id, view := range views[1 : 1+count[0].(*big.Int).Int64()] {
 		lender, ok := exactly(&poolABI, "venueInfo", view)
 		if !ok {
 			return 0, nil
 		}
 		coll, debt, kind, flags := lender[2].(uint8), lender[3].(uint8), lender[4].(uint8), lender[5].(uint8)
-		if (coll != base || debt != quote) && (coll != quote || debt != base) || flags&lenderShut != lenderOpen {
+		if (coll != base || debt != quote) && (coll != quote || debt != base) {
 			continue
 		}
-		pairID, giving := lender[1].(uint8), flags&lenderLends != 0
-		if kind == lenderMoolah || (giving && lends[pairID] && !multiLenderPair) {
+		state := flags & lenderShut
+		fenced := state == lenderOpen|lenderFenced
+		if state != lenderOpen && (steps == nil || !fenced) {
+			continue
+		}
+		if kind == lenderMoolah {
 			return 0, nil
 		}
-		lends[pairID] = lends[pairID] || giving
 		if !slices.Contains(kinds, kind) {
 			kinds = append(kinds, kind)
 		}
+		if steps != nil && fenced {
+			steps.fenced[id] = true
+			continue
+		}
+		pairID, giving := lender[1].(uint8), flags&lenderLends != 0
+		if giving && lends[pairID] && (steps == nil || !steps.caps.multiLenderPair) {
+			return 0, nil
+		}
+		lends[pairID] = lends[pairID] || giving
 		charge := gasRoute
 		if kind == lenderVenus {
 			charge = gasVenus
