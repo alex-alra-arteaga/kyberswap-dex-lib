@@ -391,15 +391,14 @@ var defaultStepGasTable = stepGasTable{
 	},
 }
 
-// gasForPlan returns the charge for this fill, or zero for an unavailable route.
+// gasForPlan prices a size the front routes through pool.swap. The tracker
+// prices direct custody before consulting the pool's step plan.
 func (g *stepGasTable) gasForPlan(p swapStepPlan, kinds []uint8) int64 {
 	if p.status != stepStatusFillable {
 		return 0
 	}
 	switch p.poolPath {
-	case stepPathCustody:
-		return gasCustody
-	case stepPathOwnSwap:
+	case stepPathCustody, stepPathOwnSwap:
 		return gasOwnRoute
 	case stepPathOwnSwapRead:
 		if len(g.path2Gas) > 0 && len(kinds) > 0 {

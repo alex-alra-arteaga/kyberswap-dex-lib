@@ -780,6 +780,26 @@ func TestOneStepGasWithCapabilityBitOnly(t *testing.T) {
 		}
 	})
 
+	t.Run("the front distinguishes custody from a routed path zero", func(t *testing.T) {
+		ch := creditChain()
+		ch.balances[[2]common.Address{testUSDC, testPoolA}] = big.NewInt(40_000e6)
+		ch.swapStepsAt = func(_ common.Address, _, _ common.Address, x *big.Int, _, _ uint64) (bool, *big.Int) {
+			if x.Sign() == 0 {
+				return true, capOnlyWord(false, false, 1)
+			}
+			return true, ownCoinsWord(false, false, 1, stepPathCustody)
+		}
+		p, _, _ := creditTrack(t, ch, false)
+		c := extraOf(t, p).Credit
+		require.NotNil(t, c)
+		require.NotNil(t, c.StepGas)
+		from := c.From[0]
+		require.Greater(t, from, 0)
+		require.Less(t, from, len(c.StepGas[0]))
+		assert.Equal(t, int64(112_000), c.StepGas[0][from-1])
+		assert.Equal(t, int64(230_000), c.StepGas[0][from])
+	})
+
 	t.Run("cheap fill off paths 1 and 2 bill gasOwnRoute and op 1..5 skip probeStepEdges", func(t *testing.T) {
 		const fakeBound int64 = 4e18
 		ch := creditChain()
