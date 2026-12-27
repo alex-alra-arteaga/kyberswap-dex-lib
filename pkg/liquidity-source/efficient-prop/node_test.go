@@ -724,6 +724,9 @@ type fakeChain struct {
 	poolAnswers map[common.Address]map[string][]byte
 	// lenders are each pool's own, in its order (venueCount, venueInfo)
 	lenders map[common.Address][]fakeLender
+	// swapStepsAt, where set, answers pool.swapSteps(tokenIn, tokenOut, amountIn) at block (at, number).
+	// When unset, swapSteps reverts (modeling an un-upgraded v5 pool).
+	swapStepsAt func(pool, tokenIn, tokenOut common.Address, amountIn *big.Int, at, number uint64) (bool, *big.Int)
 	// precompile, where set, answers BNB Chain's millisecond precompile (0x70) at block time at, number and prevRandao
 	// sub-second randao (-1: none).
 	precompile func(at, number uint64, randao int64) (bool, []byte)
@@ -897,7 +900,10 @@ var fakePoolABI = mustABI([]byte(`[
  "outputs":[{"name":"account","type":"address"},{"name":"pairId","type":"uint8"},{"name":"collIdx","type":"uint8"},
  {"name":"debtIdx","type":"uint8"},{"name":"kind","type":"uint8"},{"name":"flags","type":"uint8"},
  {"name":"capabilities","type":"uint32"},{"name":"badDebtMarker","type":"uint8"},{"name":"debtCap","type":"uint128"},
- {"name":"pinLtvWad","type":"uint64"}]}]`))
+ {"name":"pinLtvWad","type":"uint64"}]},
+{"type":"function","name":"swapSteps","stateMutability":"view","inputs":[{"name":"tokenIn","type":"address"},
+ {"name":"tokenOut","type":"address"},{"name":"amountIn","type":"uint256"}],
+ "outputs":[{"name":"","type":"uint256"}]}]`))
 
 // fakeLender is a lender of a pool: the indexes in the pool of the token it takes and of the one it lends, and its
 // kind.
@@ -1087,6 +1093,16 @@ func (c *fakeChain) respondAt(to common.Address, data []byte, at, number uint64,
 				return false, nil
 			}
 			return true, c.lenders[to][lender].info()
+		case m.Name == "swapSteps":
+			if c.swapStepsAt == nil {
+				return false, nil
+			}
+			args, _ := m.Inputs.Unpack(data[4:])
+			ok, word := c.swapStepsAt(to, args[0].(common.Address), args[1].(common.Address), args[2].(*big.Int), at, number)
+			if !ok || word == nil {
+				return false, nil
+			}
+			return true, packOut(fakePoolABI, "swapSteps", word)
 		case m.Name == "complianceConfig":
 			return true, packOut(fakePoolABI, m.Name, common.Address{}, uint8(0), uint8(0))
 		}

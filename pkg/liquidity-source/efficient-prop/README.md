@@ -290,9 +290,31 @@ Two execution routes are supported, selected per listing at refresh time:
 
 Quotes come from the door's `quote`, which answers the gross output the front's fill pays.
 
-**Gas.** A quote carries one of four fixed figures, by what pays the fill. Each figure is set under the least first
-fill in a fresh block measured of its class, so a slightly cheaper build of the front or the pool needs no change here.
-A fill can cost more:
+**Gas by size.** On a credit listing the tracker calls `swapSteps(tokenIn, tokenOut, 0)` in both
+directions. When both replies set bit 255 it reads the steps beside each sampled quote, including
+on pairs that can take only one step. The simulator uses the same charge for exact input and exact
+output at that size. It leaves a gap between samples with different charges.
+
+A direct fill from the pool costs 112,000 gas. A fill from its own tokens through its swap costs
+230,000. For a single lender step the charge depends on the operation.
+
+| Operation | Morpho Blue | Venus |
+|---|---:|---:|
+| Repay part of a loan | 490,000 | 1,265,000 |
+| Repay in full and release collateral | 515,000 | 1,300,000 |
+| Release collateral with no debt | 440,000 | 1,265,000 |
+| Take a first loan | 555,000 | 980,000 |
+| Add to a loan | 565,000 | 600,000 |
+
+Other eligible one-step lenders retain the flat charge. Two Morpho Blue steps cost 800,000 for a
+crossing, 930,000 for two loans and 695,000 for two full repayments or releases. A full repayment
+followed by a first loan on Venus costs 2,430,000. Other eligible two-step combinations use that
+same upper charge. The tracker sets `SwapInfo.GasLimit` separately for each direction, including
+sizes filled from the pool. It uses 3,500,000 for up to one step or two Morpho Blue steps and
+4,000,000 where another two-step combination is reachable.
+
+**Flat gas.** If both zero-input calls revert, the tracker skips per-size step reads and retains
+the two-class ladder. The following figures apply to those pools.
 
 | What pays the fill | Charged | Least measured | Up to |
 |---|---|---|---|
@@ -342,7 +364,7 @@ the rest is tokens it does not spend, and it borrows.
 - **Gas limits.** Set no limit from these figures: each call forwards at most 63/64 of the gas left, and a refund comes
   after the fill. The dearest fills took, before refunds, 190,498 straight from a pool's own tokens (532,931 with three
   safety hooks), 380,041 from them by way of the pool's own swap (1,228,021 where it read Venus) and 2,315,263 through a
-  lender. Every size of a listing with a credit mode carries a limit, `SwapInfo.GasLimit`, of 3,500,000, that route and
+  lender. Every size of a flat-gas credit listing carries a limit, `SwapInfo.GasLimit`, of 3,500,000, that route and
   half of it: a size quoted inside the custody too, since the front classes a fill as it lands, and sends it through the
   route where another fill has taken the custody since. The limit was measured on Morpho Blue and Venus, on pools with
   one lender a direction.
