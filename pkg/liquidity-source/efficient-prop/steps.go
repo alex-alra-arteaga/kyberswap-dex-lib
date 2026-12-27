@@ -330,8 +330,8 @@ const (
 	gasVenus1StepRepayPartial int64 = 1_265_000
 	gasVenus1StepRepayFull    int64 = 1_300_000
 	gasVenus1StepFreePledge   int64 = 1_265_000
-	gasVenus1StepBorrowFirst  int64 = 980_000
-	gasVenus1StepBorrowOwing  int64 = 600_000
+	gasVenus1StepBorrowFirst  int64 = 1_700_000
+	gasVenus1StepBorrowOwing  int64 = 1_500_000
 )
 
 // Two-step charges and limits. A pair without a row uses the largest charge.

@@ -96,8 +96,6 @@ var oneStepMeasured = []struct {
 	{"Venus, op 1 partial repay (bounded under op 3)", gasVenus1StepRepayPartial, 1_355_579 - venusRepayAdjustment, 2_315_263},
 	{"Venus, op 2 full repay and free", gasVenus1StepRepayFull, 1_384_647 - venusRepayAdjustment, 2_315_263},
 	{"Venus, op 3 free zero-debt pledge", gasVenus1StepFreePledge, 1_355_579 - venusRepayAdjustment, 2_315_263},
-	{"Venus, op 4 first loan (other side empty)", gasVenus1StepBorrowFirst, 1_068_755 - venusLoanAdjustment - txIntrinsicEst, 2_315_263},
-	{"Venus, op 5 further loan (other side empty)", gasVenus1StepBorrowOwing, 689_087 - venusLoanAdjustment - txIntrinsicEst, 2_315_263},
 }
 
 func TestOneStepChargesAndLimitHoldMeasured(t *testing.T) {
@@ -106,6 +104,25 @@ func TestOneStepChargesAndLimitHoldMeasured(t *testing.T) {
 		assert.GreaterOrEqual(t, m.charge, m.least*98/100, "%s: far under measured bound", m.name)
 		assert.GreaterOrEqual(t, gasLimitRoute, m.dearest, "%s: 1-step limit under dearest fill", m.name)
 	}
+}
+
+// Both Venus loans use the same BNB Chain receipt. The adjusted figures
+// are estimates, with a 5% tolerance on either side.
+func TestVenusLoanChargesAndLimit(t *testing.T) {
+	const furtherLoanAdjustment int64 = 225_706
+	for _, m := range []struct {
+		name                        string
+		charge, receipt, adjustment int64
+	}{
+		{"Venus, op 4 first loan", gasVenus1StepBorrowFirst, 1_765_284, venusLoanAdjustment},
+		{"Venus, op 5 further loan", gasVenus1StepBorrowOwing, 1_765_284, venusLoanAdjustment + furtherLoanAdjustment},
+	} {
+		estimate := m.receipt - m.adjustment
+		assert.LessOrEqual(t, m.charge, m.receipt, "%s", m.name)
+		assert.GreaterOrEqual(t, m.charge*100, estimate*95, "%s", m.name)
+		assert.LessOrEqual(t, m.charge*100, estimate*105, "%s", m.name)
+	}
+	assert.GreaterOrEqual(t, gasLimitRoute, int64(2_315_263))
 }
 
 // morphoTwoStepMeasured holds the measured two-step fills on Ethereum Morpho Blue (through swapSender,

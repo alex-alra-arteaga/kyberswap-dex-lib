@@ -715,8 +715,8 @@ func TestOneStepGasWithCapabilityBitOnly(t *testing.T) {
 			{"Venus op 1 RepayPartial", lenderVenus, stepOpRepayPartial, gasVenus1StepRepayPartial},
 			{"Venus op 2 RepayFullAndFree", lenderVenus, stepOpRepayFullAndFree, gasVenus1StepRepayFull},
 			{"Venus op 3 FreeZeroDebtPledge", lenderVenus, stepOpFreeZeroDebtPledge, gasVenus1StepFreePledge},
-			{"Venus op 4 BorrowFirst", lenderVenus, stepOpBorrowFirst, gasVenus1StepBorrowFirst},
-			{"Venus op 5 BorrowOwing", lenderVenus, stepOpBorrowOwing, gasVenus1StepBorrowOwing},
+			{"Venus op 4 BorrowFirst", lenderVenus, stepOpBorrowFirst, 1_700_000},
+			{"Venus op 5 BorrowOwing", lenderVenus, stepOpBorrowOwing, 1_500_000},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1799,7 +1799,7 @@ func TestTwoStepCheapFillOffOwnSwapAndPath2ToTwoStep(t *testing.T) {
 
 // End-to-end verification using the default production stepGasTable (no test overrides) on a Venus pool:
 //   - legacy pool (swapSteps reverts): GasLimit = 3,500,000, StepGas = nil, flat gasVenus (1,100,000);
-//   - bit 255 == 1, bits 253 == 0 && 254 == 0: activates 1-step row (op 4 = 980,000, GasLimit = 3,500,000);
+//   - bit 255 == 1, bits 253 == 0 && 254 == 0: activates 1-step row (op 4 = 1,700,000, GasLimit = 3,500,000);
 //   - bit 253 == 1 (two-way crossing), maxPoolSteps = [2, 1]: dir 0 quotes 0-step (112,000), 1-step Venus
 //     op 2 (1,300,000), and 2-step Venus crossing (2,430,000) with GasLimit = 4,000,000 on every size, while
 //     dir 1 (maxPoolSteps == 1) keeps GasLimit = 3,500,000;

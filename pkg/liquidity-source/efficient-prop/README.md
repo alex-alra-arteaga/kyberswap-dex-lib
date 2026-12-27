@@ -303,8 +303,8 @@ A direct fill from the pool costs 112,000 gas. A fill from its own tokens throug
 | Repay part of a loan | 490,000 | 1,265,000 |
 | Repay in full and release collateral | 515,000 | 1,300,000 |
 | Release collateral with no debt | 440,000 | 1,265,000 |
-| Take a first loan | 555,000 | 980,000 |
-| Add to a loan | 565,000 | 600,000 |
+| Take a first loan | 555,000 | 1,700,000 |
+| Add to a loan | 565,000 | 1,500,000 |
 
 Other eligible one-step lenders retain the flat charge. Two Morpho Blue steps cost 800,000 for a
 crossing, 930,000 for two loans and 695,000 for two full repayments or releases. A full repayment
